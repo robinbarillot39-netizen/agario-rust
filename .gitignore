@@ -1,0 +1,12 @@
+# Secrets & environment variables
+.env
+.env.*
+!.env.example
+
+# Rust
+/target/
+**/*.rs.bk
+
+# OS / Editor
+.DS_Store
+Thumbs.db
