@@ -5,6 +5,7 @@
 
 # Rust
 /target/
+/bin/
 **/*.rs.bk
 
 # OS / Editor

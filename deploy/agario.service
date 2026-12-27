@@ -1,0 +1,23 @@
+[Unit]
+Description=Agarob — Serveur Agar.io multijoueur Rust + mDNS (agarob.local)
+After=network-online.target systemd-resolved.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=robin
+Group=robin
+WorkingDirectory=/srv/agario-rust
+Environment=BIND_ADDR=0.0.0.0:80
+Environment=MDNS_HOST=agarob.local
+Environment=RUST_LOG=agario_rust=info,warn
+ExecStart=/srv/agario-rust/bin/agario-rust
+Restart=on-failure
+RestartSec=3
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

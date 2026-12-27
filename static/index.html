@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Agarob — Agar.io Rust LAN</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #0d1117; color: #e6edf3;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      user-select: none;
+    }
+    canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+
+    #overlay {
+      position: fixed; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+      background: rgba(13, 17, 23, 0.78);
+      backdrop-filter: blur(6px);
+      z-index: 20;
+    }
+    #overlay.hidden { display: none; }
+    .card {
+      width: min(380px, 92vw);
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 16px;
+      padding: 28px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+      text-align: center;
+    }
+    .card h1 {
+      font-size: 2rem; font-weight: 800; letter-spacing: -0.02em;
+      background: linear-gradient(135deg, #00f5d4, #00bbf9, #9b5de5);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      margin-bottom: 6px;
+    }
+    .subtitle { color: #8b949e; font-size: 0.9rem; margin-bottom: 20px; }
+    #death-box {
+      display: none;
+      margin-bottom: 16px;
+      padding: 12px;
+      border-radius: 10px;
+      background: rgba(255, 89, 94, 0.12);
+      border: 1px solid rgba(255, 89, 94, 0.35);
+      font-size: 0.9rem;
+      line-height: 1.5;
+    }
+    #death-box.show { display: block; }
+    input[type="text"] {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid #30363d;
+      background: #0d1117;
+      color: #e6edf3;
+      font-size: 1rem;
+      outline: none;
+      margin-bottom: 12px;
+    }
+    input[type="text"]:focus { border-color: #00bbf9; }
+    button {
+      width: 100%;
+      padding: 12px;
+      border-radius: 10px;
+      border: none;
+      background: linear-gradient(135deg, #00bbf9, #00f5d4);
+      color: #0d1117;
+      font-weight: 700;
+      font-size: 1rem;
+      cursor: pointer;
+      transition: transform 0.08s ease, opacity 0.15s ease;
+    }
+    button:hover { opacity: 0.94; }
+    button:active { transform: scale(0.98); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .controls {
+      margin-top: 16px;
+      font-size: 0.82rem;
+      color: #8b949e;
+      display: flex; justify-content: space-around; gap: 8px;
+    }
+    .kbd {
+      display: inline-block; padding: 2px 6px; border-radius: 5px;
+      background: #21262d; border: 1px solid #30363d; color: #c9d1d9;
+      font-weight: 600; font-size: 0.78rem;
+    }
+
+    #hud-top-right {
+      position: fixed; top: 14px; right: 14px; z-index: 10;
+      background: rgba(22, 27, 34, 0.78);
+      border: 1px solid rgba(48, 54, 61, 0.9);
+      border-radius: 12px;
+      padding: 12px 16px;
+      min-width: 190px;
+      backdrop-filter: blur(4px);
+    }
+    #hud-top-right h2 {
+      font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.08em;
+      color: #8b949e; margin-bottom: 8px; text-align: center;
+    }
+    #lb-list { list-style: none; font-size: 0.9rem; }
+    #lb-list li {
+      display: flex; justify-content: space-between; gap: 14px;
+      padding: 2px 0;
+    }
+    #lb-list li.me { color: #00f5d4; font-weight: 700; }
+
+    #hud-bottom-left {
+      position: fixed; bottom: 14px; left: 14px; z-index: 10;
+      background: rgba(22, 27, 34, 0.78);
+      border: 1px solid rgba(48, 54, 61, 0.9);
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-size: 0.9rem;
+      display: flex; gap: 16px; align-items: center;
+    }
+    .dot {
+      display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+      background: #ffca3a; margin-right: 6px;
+    }
+    .dot.ok { background: #00f5d4; }
+    .dot.err { background: #ff595e; }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="hud-top-right">
+    <h2>Classement</h2>
+    <ol id="lb-list"></ol>
+  </div>
+
+  <div id="hud-bottom-left">
+    <span><span id="conn-dot" class="dot"></span><span id="conn-txt">Connexion...</span></span>
+    <span>Masse : <strong id="mass-val">0</strong></span>
+    <span>Joueurs : <strong id="online-val">0</strong></span>
+  </div>
+
+  <div id="overlay">
+    <div class="card">
+      <h1>AGAROB</h1>
+      <div class="subtitle">Moteur Rust &bull; Multijoueur LAN &bull; Sans bots</div>
+      <div id="death-box"></div>
+      <form id="join-form">
+        <input id="name-input" type="text" maxlength="18" placeholder="Ton pseudo..." autocomplete="off" autofocus />
+        <button id="play-btn" type="submit" disabled>Connexion au serveur...</button>
+      </form>
+      <div class="controls">
+        <span><span class="kbd">Souris</span> Diriger</span>
+        <span><span class="kbd">Espace</span> Diviser</span>
+        <span><span class="kbd">W</span> Éjecter</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const PALETTE = [
+      "#ff595e", "#ff924c", "#ffca3a", "#8ac926", "#1982c4", "#6a4c93",
+      "#00bbf9", "#00f5d4", "#f15bb5", "#fee440", "#9b5de5", "#43aa8b"
+    ];
+
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const overlay = document.getElementById("overlay");
+    const joinForm = document.getElementById("join-form");
+    const nameInput = document.getElementById("name-input");
+    const playBtn = document.getElementById("play-btn");
+    const deathBox = document.getElementById("death-box");
+    const lbList = document.getElementById("lb-list");
+    const massVal = document.getElementById("mass-val");
+    const onlineVal = document.getElementById("online-val");
+    const connDot = document.getElementById("conn-dot");
+    const connTxt = document.getElementById("conn-txt");
+
+    nameInput.value = localStorage.getItem("agarob_name") || "";
+
+    let ws = null;
+    let myId = null;
+    let worldSize = 2400;
+    let playing = false;
+
+    const pellets = new Map(); // id -> {x, y, c}
+    let serverPlayers = [];
+    let ejected = [];
+    const smoothCells = new Map(); // cellId -> {x, y, r, tx, ty, tr, color, name, pid}
+
+    const cam = { x: 1200, y: 1200, zoom: 1.0 };
+    const mouse = { sx: window.innerWidth / 2, sy: window.innerHeight / 2 };
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(window.innerWidth * dpr);
+      canvas.height = Math.floor(window.innerHeight * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    function connect() {
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${proto}//${location.host}/ws`);
+
+      ws.onopen = () => {
+        connDot.className = "dot ok";
+        connTxt.textContent = "Connecté";
+        playBtn.disabled = false;
+        playBtn.textContent = "Jouer";
+      };
+
+      ws.onclose = () => {
+        connDot.className = "dot err";
+        connTxt.textContent = "Déconnecté";
+        playing = false;
+        overlay.classList.remove("hidden");
+        playBtn.disabled = true;
+        playBtn.textContent = "Reconnexion...";
+        setTimeout(connect, 1500);
+      };
+
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.t === "init") {
+          myId = msg.id;
+          worldSize = msg.world;
+          cam.x = worldSize / 2;
+          cam.y = worldSize / 2;
+          pellets.clear();
+          for (const [id, x, y, c] of msg.pellets) {
+            pellets.set(id, { x, y, c });
+          }
+        } else if (msg.t === "tick") {
+          for (const id of msg.removed) pellets.delete(id);
+          for (const [id, x, y, c] of msg.added) pellets.set(id, { x, y, c });
+
+          serverPlayers = msg.players;
+          ejected = msg.ejected;
+          onlineVal.textContent = msg.online;
+
+          const activeCellIds = new Set();
+          let myMass = 0;
+
+          for (const p of serverPlayers) {
+            for (const [cid, x, y, r] of p.cells) {
+              activeCellIds.add(cid);
+              if (p.id === myId) myMass += (r * r) / 12.0;
+              const prev = smoothCells.get(cid);
+              if (prev) {
+                prev.tx = x; prev.ty = y; prev.tr = r;
+                prev.name = p.name; prev.color = p.color;
+              } else {
+                smoothCells.set(cid, { x, y, r, tx: x, ty: y, tr: r, color: p.color, name: p.name, pid: p.id });
+              }
+            }
+          }
+          for (const cid of smoothCells.keys()) {
+            if (!activeCellIds.has(cid)) smoothCells.delete(cid);
+          }
+
+          massVal.textContent = Math.round(myMass);
+
+          // Leaderboard
+          lbList.innerHTML = "";
+          if (msg.lb.length === 0) {
+            lbList.innerHTML = '<li style="color:#8b949e;justify-content:center">Aucun joueur</li>';
+          } else {
+            msg.lb.forEach(([name, mass], idx) => {
+              const li = document.createElement("li");
+              if (playing && name === (nameInput.value.trim() || "Anonyme")) li.className = "me";
+              li.innerHTML = `<span>${idx + 1}. ${escapeHtml(name)}</span><span>${mass}</span>`;
+              lbList.appendChild(li);
+            });
+          }
+        } else if (msg.t === "dead") {
+          playing = false;
+          deathBox.innerHTML = `Mangé par <strong>${escapeHtml(msg.killer)}</strong><br/>Masse max : <strong>${msg.max_mass}</strong> &bull; Survie : <strong>${msg.survived_secs}s</strong>`;
+          deathBox.classList.add("show");
+          overlay.classList.remove("hidden");
+          playBtn.textContent = "Rejouer";
+        }
+      };
+    }
+
+    function escapeHtml(s) {
+      return s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    joinForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      const name = nameInput.value.trim() || "Anonyme";
+      localStorage.setItem("agarob_name", name);
+      ws.send(JSON.stringify({ t: "join", name }));
+      deathBox.classList.remove("show");
+      overlay.classList.add("hidden");
+      playing = true;
+    });
+
+    window.addEventListener("mousemove", (e) => {
+      mouse.sx = e.clientX;
+      mouse.sy = e.clientY;
+    });
+
+    window.addEventListener("touchmove", (e) => {
+      if (e.touches.length > 0) {
+        mouse.sx = e.touches[0].clientX;
+        mouse.sy = e.touches[0].clientY;
+      }
+    }, { passive: true });
+
+    window.addEventListener("keydown", (e) => {
+      if (!playing || !ws || ws.readyState !== WebSocket.OPEN) return;
+      if (e.code === "Space") {
+        e.preventDefault();
+        ws.send(JSON.stringify({ t: "split" }));
+      } else if (e.key === "w" || e.key === "W") {
+        ws.send(JSON.stringify({ t: "eject" }));
+      }
+    });
+
+    // Send cursor target at 30 Hz
+    setInterval(() => {
+      if (!playing || !ws || ws.readyState !== WebSocket.OPEN) return;
+      const wx = cam.x + (mouse.sx - window.innerWidth / 2) / cam.zoom;
+      const wy = cam.y + (mouse.sy - window.innerHeight / 2) / cam.zoom;
+      ws.send(JSON.stringify({ t: "input", x: wx, y: wy }));
+    }, 33);
+
+    function render() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+
+      // Interpolate cells
+      let sumX = 0, sumY = 0, sumR = 0, count = 0;
+      for (const c of smoothCells.values()) {
+        c.x += (c.tx - c.x) * 0.28;
+        c.y += (c.ty - c.y) * 0.28;
+        c.r += (c.tr - c.r) * 0.25;
+        if (c.pid === myId) {
+          sumX += c.x * c.r;
+          sumY += c.y * c.r;
+          sumR += c.r;
+          count++;
+        }
+      }
+
+      if (count > 0 && sumR > 0) {
+        const cx = sumX / sumR;
+        const cy = sumY / sumR;
+        cam.x += (cx - cam.x) * 0.14;
+        cam.y += (cy - cam.y) * 0.14;
+        const targetZoom = Math.max(0.32, Math.min(1.15, Math.pow(36 / (sumR / Math.sqrt(count) + 18), 0.55)));
+        cam.zoom += (targetZoom - cam.zoom) * 0.08;
+      }
+
+      ctx.fillStyle = "#0d1117";
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.save();
+      ctx.translate(w / 2, h / 2);
+      ctx.scale(cam.zoom, cam.zoom);
+      ctx.translate(-cam.x, -cam.y);
+
+      // Grid
+      const gridStep = 60;
+      const left = Math.max(0, Math.floor((cam.x - w / (2 * cam.zoom)) / gridStep) * gridStep);
+      const right = Math.min(worldSize, Math.ceil((cam.x + w / (2 * cam.zoom)) / gridStep) * gridStep);
+      const top = Math.max(0, Math.floor((cam.y - h / (2 * cam.zoom)) / gridStep) * gridStep);
+      const bottom = Math.min(worldSize, Math.ceil((cam.y + h / (2 * cam.zoom)) / gridStep) * gridStep);
+
+      ctx.strokeStyle = "#161d27";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let x = left; x <= right; x += gridStep) {
+        ctx.moveTo(x, Math.max(0, top));
+        ctx.lineTo(x, Math.min(worldSize, bottom));
+      }
+      for (let y = top; y <= bottom; y += gridStep) {
+        ctx.moveTo(Math.max(0, left), y);
+        ctx.lineTo(Math.min(worldSize, right), y);
+      }
+      ctx.stroke();
+
+      // Arena border
+      ctx.strokeStyle = "#00bbf9";
+      ctx.lineWidth = 5;
+      ctx.strokeRect(0, 0, worldSize, worldSize);
+
+      // Food pellets
+      for (const p of pellets.values()) {
+        if (p.x < left - 20 || p.x > right + 20 || p.y < top - 20 || p.y > bottom + 20) continue;
+        ctx.fillStyle = PALETTE[p.c % PALETTE.length];
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Ejected mass
+      for (const [id, x, y, r, color] of ejected) {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,0.35)";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      // Player cells sorted smallest to largest so big cells draw on top
+      const cells = Array.from(smoothCells.values()).sort((a, b) => a.r - b.r);
+      for (const c of cells) {
+        ctx.fillStyle = c.color;
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.32)";
+        ctx.lineWidth = Math.max(2.5, c.r * 0.08);
+        ctx.stroke();
+
+        // Name label
+        const fontSize = Math.max(12, Math.min(32, c.r * 0.42));
+        ctx.font = `700 ${fontSize}px system-ui, sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.lineWidth = Math.max(2, fontSize * 0.16);
+        ctx.strokeStyle = "rgba(0,0,0,0.65)";
+        ctx.strokeText(c.name, c.x, c.y);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(c.name, c.x, c.y);
+      }
+
+      ctx.restore();
+      requestAnimationFrame(render);
+    }
+
+    connect();
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>
